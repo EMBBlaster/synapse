@@ -1,5 +1,5 @@
 {==============================================================================|
-| Project : Ararat Synapse                                       | 002.009.003 |
+| Project : Ararat Synapse                                       | 002.009.002 |
 |==============================================================================|
 | Content: MIME support procedures and functions                               |
 |==============================================================================|
@@ -48,15 +48,22 @@ Handling with MIME parts.
 Used RFC: RFC-2045
 }
 
-{$IFDEF FPC}
-  {$MODE DELPHI}
-{$ENDIF}
+{$INCLUDE 'jedi.inc'}
 {$H+}
 {$Q-}
 {$R-}
 {$M+}
 
+{$IFDEF FPC}
+  {$IfDef VER3_2}
+     {$DEFINE HAS_BOM}
+  {$EndIf}
+{$ENDIF}
+
 {$IFDEF UNICODE}
+  {$IFDEF DELPHIXE_UP}
+    {$DEFINE HAS_BOM}
+  {$ENDIF}
   {$WARN IMPLICIT_STRING_CAST OFF}
   {$WARN IMPLICIT_STRING_CAST_LOSS OFF}
 {$ENDIF}
@@ -67,12 +74,21 @@ interface
 
 uses
   SysUtils, Classes,
+  {$IfDef POSIX}
+   System.Generics.Collections, System.Generics.Defaults,
+  {$EndIf}
   synafpc,
   synachar, synacode, synautil, mimeinln;
 
 type
 
   TMimePart = class;
+
+{$IFDEF POSIX}
+  TSubPartsList = TList<TMimePart>;
+{$ELSE}
+  TSubPartsList = TList;
+{$ENDIF}
 
   {:@abstract(Procedural type for @link(TMimepart.Walkpart) hook). This hook is used for
    easy walking through MIME subparts.}
@@ -130,7 +146,7 @@ type
     FPrePart: TStringList;
     FPostPart: TStringList;
     FDecodedLines: TMemoryStream;
-    FSubParts: TList;
+    FSubParts: TSubPartsList;
     FOnWalkPart: THookWalkPart;
     FMaxLineLength: integer;
     FSubLevel: integer;
@@ -143,6 +159,7 @@ type
     procedure SetEncoding(Value: string);
     procedure SetCharset(Value: string);
     function IsUUcode(Value: string): boolean;
+    function InlineCode(Value: string): string;
   public
     constructor Create;
     destructor Destroy; override;
@@ -337,13 +354,76 @@ type
   end;
 
 const
-  MaxMimeType = 26;
+  MaxMimeType = 88;
   MimeType: array[0..MaxMimeType, 0..2] of string =
   (
+    ('HTML', 'text', 'html'),
+    ('HTM', 'text', 'html'),
+    ('SHTML', 'text', 'html'),
+    ('CSS', 'text', 'css'),
+    ('XML', 'text', 'xml'),
+    ('JS', 'application', 'x-javascript'),
+    ('ATOM', 'application', 'atom+xml'),
+    ('RSS', 'application', 'rss+xml'),
+    ('MML', 'text', 'mathml'),
+    ('TXT', 'text', 'plain'),
+    ('JAD', 'text', 'vnd.sun.j2me.app-descriptor'),
+    ('WML', 'text', 'vnd.wap.wml'),
+    ('HTC', 'text', 'x-component'),
+    ('WBMP', 'image', 'vnd.wap.wbmp'),
+    ('ICO', 'image', 'x-icon'),
+    ('JNG', 'image', 'x-jng'),
+    ('SVG', 'image', 'svg+xml'),
+    ('JAR', 'application', 'java-archive'),
+    ('WAR', 'application', 'java-archive'),
+    ('EAR', 'application', 'java-archive'),
+    ('HQX', 'application', 'mac-binhex40'),
+    ('EPS', 'application', 'postscript'),
+    ('AI', 'application', 'postscript'),
+    ('DOC', 'application', 'MSWord'),
+    ('DOCX', 'application', 'vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    ('DOTX', 'application', 'application/vnd.openxmlformats-officedocument.wordprocessingml.template'),
+    ('XLS', 'application', 'vnd.ms-excel'),
+    ('XLAM', 'application', 'vnd.ms-excel.addin.macroEnabled.12'),
+    ('XLSB', 'application', 'vnd.ms-excel.sheet.binary.macroEnabled.12'),
+    ('XLSX', 'application', 'vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    ('XLTX', 'application', 'vnd.openxmlformats-officedocument.spreadsheetml.template'),
+    ('PPT', 'application', 'vnd.ms-powerpoint'),
+    ('PPTX', 'application', 'vnd.openxmlformats-officedocument.presentationml.presentation'),
+    ('PPSX', 'application', 'vnd.openxmlformats-officedocument.presentationml.slideshow'),
+    ('POTX', 'application', 'vnd.openxmlformats-officedocument.presentationml.template'),
+    ('WMLC', 'application', 'vnd.wap.wmlc'),
+    ('XHTML', 'application', 'vnd.wap.xhtml+xml'),
+    ('KML', 'application', 'vnd.google-earth.kml+xml'),
+    ('KMZ', 'application', 'vnd.google-earth.kmz'),
+    ('7Z', 'application', 'x-7z-compressed'),
+    ('TAR.GZ', 'application', 'x-tar'),
+    ('TGZ', 'application', 'x-tar'),
+    ('GZ', 'application', 'x-gzip'),
+    ('BZ2', 'application', 'x-bzip2'),
+    ('CCO', 'application', 'x-cocoa'),
+    ('JARDIFF', 'application', 'x-java-archive-diff'),
+    ('JNLP', 'application', 'x-java-jnlp-file'),
+    ('RUN', 'application', 'x-makeself'),
+    ('PL', 'application', 'x-perl'),
+    ('PM', 'application', 'x-perl'),
+    ('PRC', 'application', 'x-pilot'),
+    ('PDB', 'application', 'x-pilot'),
+    ('RAR', 'application', 'x-rar-compressed'),
+    ('RPM', 'application', 'x-redhat-package-manager'),
+    ('SEA', 'application', 'x-sea'),
+    ('SWF', 'application', 'x-shockwave-flash'),
+    ('SIT', 'application', 'x-stuffit'),
+    ('TCL', 'application', 'x-tcl'),
+    ('TK', 'application', 'x-tcl'),
+    ('DER', 'application', 'x-x509-ca-cert'),
+    ('PEM', 'application', 'x-x509-ca-cert'),
+    ('CRT', 'application', 'x-x509-ca-cert'),
+    ('XPI', 'application', 'x-xpinstall'),
+    ('DTD', 'application', 'xml-dtd'),
     ('AU', 'audio', 'basic'),
     ('AVI', 'video', 'x-msvideo'),
-    ('BMP', 'image', 'BMP'),
-    ('DOC', 'application', 'MSWord'),
+    ('BMP', 'image', 'x-ms-bmp'),
     ('EPS', 'application', 'Postscript'),
     ('GIF', 'image', 'GIF'),
     ('JPEG', 'image', 'JPEG'),
@@ -365,8 +445,7 @@ const
     ('TIFF', 'image', 'TIFF'),
     ('WAV', 'audio', 'x-wav'),
     ('WPD', 'application', 'Wordperfect5.1'),
-    ('ZIP', 'application', 'ZIP'),
-    ('XML', 'application', 'xml')
+    ('ZIP', 'application', 'ZIP')
     );
 
 {:Generates a unique boundary string.}
@@ -378,7 +457,7 @@ implementation
 
 {==============================================================================}
 
-constructor TMIMEPart.Create;
+constructor TMimePart.Create;
 begin
   inherited Create;
   FOnWalkPart := nil;
@@ -388,7 +467,7 @@ begin
   FPrePart := CreateStringList;
   FPostPart := CreateStringList;
   FDecodedLines := TMemoryStream.Create;
-  FSubParts := TList.Create;
+  FSubParts := TSubPartsList.Create;
   FTargetCharset := GetCurCP;
   //was 'US-ASCII' before, but RFC-ignorant Outlook sometimes using default
   //system charset instead.
@@ -401,7 +480,7 @@ begin
   FForcedHTMLConvert := false;
 end;
 
-destructor TMIMEPart.Destroy;
+destructor TMimePart.Destroy;
 begin
   ClearSubParts;
   FSubParts.Free;
@@ -416,7 +495,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.Clear;
+procedure TMimePart.Clear;
 begin
   FPrimary := '';
   FEncoding := '';
@@ -444,7 +523,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.Assign(Value: TMimePart);
+procedure TMimePart.Assign(Value: TMimePart);
 begin
   Primary := Value.Primary;
   Encoding := Value.Encoding;
@@ -472,7 +551,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.AssignSubParts(Value: TMimePart);
+procedure TMimePart.AssignSubParts(Value: TMimePart);
 var
   n: integer;
   p: TMimePart;
@@ -487,14 +566,14 @@ end;
 
 {==============================================================================}
 
-function TMIMEPart.GetSubPartCount: integer;
+function TMimePart.GetSubPartCount: integer;
 begin
   Result :=  FSubParts.Count;
 end;
 
 {==============================================================================}
 
-function TMIMEPart.GetSubPart(index: integer): TMimePart;
+function TMimePart.GetSubPart(index: integer): TMimePart;
 begin
   Result := nil;
   if Index < GetSubPartCount then
@@ -503,7 +582,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.DeleteSubPart(index: integer);
+procedure TMimePart.DeleteSubPart(index: integer);
 begin
   if Index < GetSubPartCount then
   begin
@@ -514,7 +593,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.ClearSubParts;
+procedure TMimePart.ClearSubParts;
 var
   n: integer;
 begin
@@ -525,7 +604,7 @@ end;
 
 {==============================================================================}
 
-function TMIMEPart.AddSubPart: TMimePart;
+function TMimePart.AddSubPart: TMimePart;
 begin
   Result := TMimePart.Create;
   Result.DefaultCharset := FDefaultCharset;
@@ -536,7 +615,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.DecomposeParts;
+procedure TMimePart.DecomposeParts;
 var
   x: integer;
   s: string;
@@ -644,7 +723,7 @@ begin
   end;
 end;
 
-procedure TMIMEPart.DecomposePartsBinary(AHeader:TStrings; AStx,AEtx:PANSIChar);
+procedure TMimePart.DecomposePartsBinary(AHeader:TStrings; AStx,AEtx:PANSIChar);
 var
   x:    integer;
   s:    ANSIString;
@@ -735,7 +814,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.ComposeParts;
+procedure TMimePart.ComposeParts;
 var
   n: integer;
   mime: TMimePart;
@@ -815,7 +894,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.DecodePart;
+procedure TMimePart.DecodePart;
 var
   n: Integer;
   s, t, t2: string;
@@ -899,7 +978,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.DecodePartHeader;
+procedure TMimePart.DecodePartHeader;
 var
   n: integer;
   s, su, fn: string;
@@ -964,14 +1043,10 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.EncodePart;
+procedure TMimePart.EncodePart;
 var
   l: TStringList;
-{$IFDEF UNICODE}
-  s, t: RawByteString;
-{$ELSE}
-   s, t: string;
-{$ENDIF}
+  s, t: AnsiString;
   n, x: Integer;
   d1, d2: integer;
 begin
@@ -1055,7 +1130,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.EncodePartHeader;
+procedure TMimePart.EncodePartHeader;
 var
   s: string;
 begin
@@ -1072,12 +1147,12 @@ begin
         FSecondary := 'octet-stream';
     end;
   if FDescription <> '' then
-    FHeaders.Insert(0, 'Content-Description: ' + InlineCodeEx(FDescription, FTargetCharset));
+    FHeaders.Insert(0, 'Content-Description: ' + InlineCode(FDescription));
   if FDisposition <> '' then
   begin
     s := '';
     if FFileName <> '' then
-      s := '; FileName=' + QuoteStr(InlineCodeEx(FileName, FTargetCharset), '"');
+      s := '; FileName=' + QuoteStr(InlineCode(FileName), '"');
     FHeaders.Insert(0, 'Content-Disposition: ' + LowerCase(FDisposition) + s);
   end;
   if FContentID <> '' then
@@ -1106,13 +1181,13 @@ begin
       s := FPrimary + '/' + FSecondary;
   end;
   if FFileName <> '' then
-    s := s + '; name=' + QuoteStr(InlineCodeEx(FileName, FTargetCharset), '"');
+    s := s + '; name=' + QuoteStr(InlineCode(FileName), '"');
   FHeaders.Insert(0, 'Content-type: ' + s);
 end;
 
 {==============================================================================}
 
-procedure TMIMEPart.MimeTypeFromExt(Value: string);
+procedure TMimePart.MimeTypeFromExt(Value: string);
 var
   s: string;
   n: Integer;
@@ -1138,7 +1213,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.WalkPart;
+procedure TMimePart.WalkPart;
 var
   n: integer;
   m: TMimepart;
@@ -1157,7 +1232,7 @@ end;
 
 {==============================================================================}
 
-procedure TMIMEPart.SetPrimary(Value: string);
+procedure TMimePart.SetPrimary(Value: string);
 var
   s: string;
 begin
@@ -1172,7 +1247,7 @@ begin
     FPrimaryCode := MP_MESSAGE;
 end;
 
-procedure TMIMEPart.SetEncoding(Value: string);
+procedure TMimePart.SetEncoding(Value: string);
 var
   s: string;
 begin
@@ -1191,7 +1266,7 @@ begin
     FEncodingCode := ME_XX;
 end;
 
-procedure TMIMEPart.SetCharset(Value: string);
+procedure TMimePart.SetCharset(Value: string);
 begin
   if value <> '' then
   begin
@@ -1200,14 +1275,19 @@ begin
   end;
 end;
 
-function TMIMEPart.CanSubPart: boolean;
+function TMimePart.CanSubPart: boolean;
 begin
   Result := True;
   if FMaxSubLevel <> -1 then
     Result := FMaxSubLevel > FSubLevel;
 end;
 
-function TMIMEPart.IsUUcode(Value: string): boolean;
+function TMimePart.InlineCode(Value: string): string;
+begin
+  Result := InlineCodeEx2(Value, FTargetCharset, FCharsetCode);
+end;
+
+function TMimePart.IsUUcode(Value: string): boolean;
 begin
   Value := UpperCase(Value);
   Result := (pos('BEGIN ', Value) = 1) and (Trim(SeparateRight(Value, ' ')) <> '');
@@ -1234,7 +1314,7 @@ end;
 function CreateStringList: TStringList;
 begin
   Result := TStringList.Create;
-{$IFDEF UNICODE}
+{$IFDEF HAS_BOM}
   Result.WriteBOM := False;
 {$ENDIF}
 end;
