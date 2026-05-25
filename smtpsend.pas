@@ -58,18 +58,29 @@ Used RFC: RFC-1869, RFC-1870, RFC-1893, RFC-2034, RFC-2104, RFC-2195, RFC-2487,
   {$WARN IMPLICIT_STRING_CAST_LOSS OFF}
 {$ENDIF}
 
+{$IFDEF NEXTGEN}
+  {$ZEROBASEDSTRINGS OFF}
+{$ENDIF}
+
 unit smtpsend;
 
 interface
 
 uses
   SysUtils, Classes,
-  blcksock, synautil, synacode;
+  blcksock, synautil, synacode
+  {$IFDEF NEXTGEN}
+   ,synafpc
+  {$ENDIF};
 
 const
   cSmtpProtocol = '25';
 
 type
+  TDeliveryStatusNotificationEvents = (dsnSucecess, dsnFailure, dsnDelay);
+
+  TDeliveryStatusNotification = set of TDeliveryStatusNotificationEvents;
+
   {:@abstract(Implementation of SMTP and ESMTP procotol),
    include some ESMTP extensions, include SSL/TLS too.
 
@@ -78,6 +89,9 @@ type
 
    Are you missing properties for specify server address and port? Look to
    parent @link(TSynaClient) too!}
+
+  { TSMTPSend }
+
   TSMTPSend = class(TSynaClient)
   private
     FSock: TTCPBlockSocket;
@@ -95,11 +109,13 @@ type
     FSystemName: string;
     FAutoTLS: Boolean;
     FFullSSL: Boolean;
+    FDeliveryStatusNotification: TDeliveryStatusNotification;
     procedure EnhancedCode(const Value: string);
     function ReadResult: Integer;
     function AuthLogin: Boolean;
     function AuthCram: Boolean;
     function AuthPlain: Boolean;
+    function AuthXOauth2: Boolean;
     function Helo: Boolean;
     function Ehlo: Boolean;
     function Connect: Boolean;
@@ -209,6 +225,12 @@ type
      SSL/TLS mode usualy using non-standard TCP port!}
     property FullSSL: Boolean read FFullSSL Write FFullSSL;
 
+    {:Set of Events where DSN-Delivery Status Notification must occurs. The
+     Default is a empty Set (no DSN)
+     https://www.lifewire.com/what-is-dsn-delivery-status-notification-for-smtp-email-3860942}
+    property DeliveryStatusNotification: TDeliveryStatusNotification
+      read FDeliveryStatusNotification write FDeliveryStatusNotification default [];
+
     {:Socket object used for TCP/IP operation. Good for seting OnStatus hook, etc.}
     property Sock: TTCPBlockSocket read FSock;
   end;
@@ -273,6 +295,7 @@ begin
   FSystemName := FSock.LocalName;
   FAutoTLS := False;
   FFullSSL := False;
+  FDeliveryStatusNotification := [];
 end;
 
 destructor TSMTPSend.Destroy;
@@ -370,10 +393,19 @@ end;
 
 function TSMTPSend.AuthPlain: Boolean;
 var
-  s: ansistring;
+  s: AnsiString;
 begin
   s := ansichar(0) + FUsername + ansichar(0) + FPassword;
   FSock.SendString('AUTH PLAIN ' + EncodeBase64(s) + CRLF);
+  Result := ReadResult = 235;
+end;
+
+function TSMTPSend.AuthXOauth2: Boolean;
+var
+  s: AnsiString;
+begin
+  s := 'user=' + FUsername + ansichar(1)+ 'auth=Bearer ' + FPassword + ansichar(1) + ansichar(1);
+  FSock.SendString('AUTH XOAUTH2 ' + EncodeBase64(s) + CRLF);
   Result := ReadResult = 235;
 end;
 
@@ -455,12 +487,14 @@ begin
       auths := UpperCase(s);
       if s <> '' then
       begin
-        if Pos('CRAM-MD5', auths) > 0 then
-          FAuthDone := AuthCram;
-        if (not FauthDone) and (Pos('PLAIN', auths) > 0) then
+        if (Pos('PLAIN', auths) > 0) then
           FAuthDone := AuthPlain;
         if (not FauthDone) and (Pos('LOGIN', auths) > 0) then
           FAuthDone := AuthLogin;
+        if (not FauthDone) and (Pos('CRAM-MD5', auths) > 0) then
+          FAuthDone := AuthCram;
+        if (not FauthDone) and (Pos('XOAUTH2', auths) > 0) then
+          FAuthDone := AuthXOauth2;
       end;
     end;
     s := FindCap('SIZE');
@@ -498,13 +532,41 @@ begin
   s := 'MAIL FROM:<' + Value + '>';
   if FESMTPsize and (Size > 0) then
     s := s + ' SIZE=' + IntToStr(Size);
+
+  if FDeliveryStatusNotification <> [] then
+    s := s + ' RET=FULL';
+
   FSock.SendString(s + CRLF);
   Result := ReadResult div 100 = 2;
 end;
 
 function TSMTPSend.MailTo(const Value: string): Boolean;
+var
+  s, n: String;
+
+  procedure AddDSN(const AEvent: String);
+  begin
+    if (n <> '') then
+      n := n +',';
+
+    n := n + AEvent;
+  end;
+
 begin
-  FSock.SendString('RCPT TO:<' + Value + '>' + CRLF);
+  s := 'RCPT TO:<' + Value + '>';
+  n := '';
+
+  if dsnSucecess in FDeliveryStatusNotification then
+    AddDSN('SUCCESS');
+  if dsnFailure in FDeliveryStatusNotification then
+    AddDSN('FAILURE');
+  if dsnDelay in FDeliveryStatusNotification then
+    AddDSN('DELAY');
+
+  if (n <> '') then
+    s := s + ' NOTIFY='+n+' ORCPT=rfc822;'+Value;
+
+  FSock.SendString(s + CRLF);
   Result := ReadResult div 100 = 2;
 end;
 
