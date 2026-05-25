@@ -93,10 +93,10 @@ uses
 {$ENDIF}
 {$IFDEF DELPHIX_SEATTLE_UP}
   {$IFNDEF NEXTGEN}
-    AnsiStrings,
+    System.AnsiStrings,
   {$ENDIF}
 {$ENDIF}
-  SysUtils, Classes, SynaFpc;
+  SysUtils, Classes, synafpc;
 
 {$IFDEF VER100}
 type
@@ -411,16 +411,16 @@ var
      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'),
     ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',  //English
      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'),
-    ('jan', 'f v', 'mar', 'avr', 'mai', 'jun', //French
-     'jul', 'ao ', 'sep', 'oct', 'nov', 'd c'),
+    ('jan', 'fév', 'mar', 'avr', 'mai', 'jun', //French
+     'jul', 'aoû', 'sep', 'oct', 'nov', 'déc'),
     ('jan', 'fev', 'mar', 'avr', 'mai', 'jun',  //French#2
      'jul', 'aou', 'sep', 'oct', 'nov', 'dec'),
     ('Jan', 'Feb', 'Mar', 'Apr', 'Mai', 'Jun',  //German
      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'),
-    ('Jan', 'Feb', 'M r', 'Apr', 'Mai', 'Jun',  //German#2
+    ('Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',  //German#2
      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'),
-    ('Led', ' no', 'B e', 'Dub', 'Kv ', ' en',  //Czech
-     ' ec', 'Srp', 'Z  ', '  j', 'Lis', 'Pro')
+    ('Led', 'Úno', 'Bøe', 'Dub', 'Kvì', 'Èen',  //Czech
+     'Èec', 'Srp', 'Záø', 'Øíj', 'Lis', 'Pro')
      );
 
 

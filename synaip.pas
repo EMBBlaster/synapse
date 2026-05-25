@@ -57,12 +57,16 @@
   {$WARN SUSPICIOUS_TYPECAST OFF}
 {$ENDIF}
 
+{$IFDEF NEXTGEN}
+  {$ZEROBASEDSTRINGS OFF}
+{$ENDIF}
+
 unit synaip;
 
 interface
 
 uses
-  SysUtils, SynaUtil;
+  SysUtils, synautil, synafpc;
 
 type
 {:binary form of IPv6 adress (for string conversion routines)}
@@ -118,7 +122,7 @@ var
     // i.e. "$80"
     if Result then
       for n := 1 to length(Value) do
-        if not (AnsiChar(Value[n]) in ['0'..'9']) then
+        if not (CharInSet(Value[n],['0'..'9'])) then
         begin
           Result := False;
           Break;

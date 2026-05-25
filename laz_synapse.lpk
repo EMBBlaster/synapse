@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CONFIG>
-  <Package Version="5">
+  <Package Version="4">
     <Name Value="laz_synapse"/>
     <Author Value="Lukas Gebauer"/>
     <CompilerOptions>
@@ -10,8 +10,8 @@
       </SearchPaths>
     </CompilerOptions>
     <Description Value="Ararat Synapse: network communications suite."/>
-    <Version Major="41" Minor="0"/>
-    <Files Count="35">
+    <Version Major="40" Minor="1"/>
+    <Files Count="37">
       <Item1>
         <Filename Value="asn1util.pas"/>
         <UnitName Value="asn1util"/>
@@ -147,13 +147,21 @@
         <UnitName Value="tlntsend"/>
       </Item33>
       <Item34>
-        <Filename Value="ssl_openssl3.pas"/>
-        <UnitName Value="ssl_openssl3"/>
+        <Filename Value="ssl_openssl.pas"/>
+        <UnitName Value="ssl_openssl"/>
       </Item34>
       <Item35>
-        <Filename Value="ssl_openssl3_lib.pas"/>
-        <UnitName Value="ssl_openssl3_lib"/>
+        <Filename Value="ssl_openssl_lib.pas"/>
+        <UnitName Value="ssl_openssl_lib"/>
       </Item35>
+      <Item36>
+        <Filename Value="ssl_openssl11.pas"/>
+        <UnitName Value="ssl_openssl11"/>
+      </Item36>
+      <Item37>
+        <Filename Value="ssl_openssl11_lib.pas"/>
+        <UnitName Value="ssl_openssl11_lib"/>
+      </Item37>
     </Files>
     <RequiredPkgs Count="1">
       <Item1>
