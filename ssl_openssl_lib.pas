@@ -1,9 +1,9 @@
 {==============================================================================|
-| Project : Ararat Synapse                                       | 003.009.001 |
+| Project : Ararat Synapse                                       | 003.009.000 |
 |==============================================================================|
-| Content: SSL support by OpenSSL                                              |
+| Content: SSL support by OpenSSL  0.9 - 3.0                                   |
 |==============================================================================|
-| Copyright (c)1999-2017, Lukas Gebauer                                        |
+| Copyright (c)1999-2022, Lukas Gebauer                                        |
 | All rights reserved.                                                         |
 |                                                                              |
 | Redistribution and use in source and binary forms, with or without           |
@@ -33,7 +33,7 @@
 | DAMAGE.                                                                      |
 |==============================================================================|
 | The Initial Developer of the Original Code is Lukas Gebauer (Czech Republic).|
-| Portions created by Lukas Gebauer are Copyright (c)2002-2017.                |
+| Portions created by Lukas Gebauer are Copyright (c)2002-2022.                |
 | Portions created by Petr Fejfar are Copyright (c)2011-2012.                  |
 | Portions created by Pepak are Copyright (c)2018.                             |
 | All Rights Reserved.                                                         |
@@ -50,6 +50,9 @@
 Special thanks to Gregor Ibic <gregor.ibic@intelicom.si>
  (Intelicom d.o.o., http://www.intelicom.si)
  for good inspiration about begin with SSL programming.
+
+ Patch applied for OpenSSL 1.1 Windows loading, from:
+  https://sourceforge.net/p/synalist/feature-requests/19/
 }
 
 {$IFDEF FPC}
@@ -71,6 +74,10 @@ Special thanks to Gregor Ibic <gregor.ibic@intelicom.si>
   {$ENDIF}
 {$ENDIF}
 
+{$IFDEF NEXTGEN}
+  {$ZEROBASEDSTRINGS OFF}
+{$ENDIF}
+
 {:@abstract(OpenSSL support)
 
 This unit is Pascal interface to OpenSSL library (used by @link(ssl_openssl) unit).
@@ -86,111 +93,86 @@ uses
   System.Runtime.InteropServices,
   System.Text,
 {$ENDIF}
-  Classes,
-  synafpc,
+  SysUtils, Classes,
+  synafpc
+{$IfDef ANDROID}
+  {$IFNDEF FPC}
+    ,System.IOUtils
+  {$ENDIF}
+{$EndIf}
+{$IFDEF POSIX}
+  ,System.Generics.Collections, System.Generics.Defaults
+{$ENDIF}
 {$IFNDEF MSWINDOWS}
   {$IFDEF FPC}
-   {$IFDEF UNIX}
-  BaseUnix,
-   {$ENDIF UNIX}
+    {$IFDEF UNIX}
+      ,BaseUnix
+    {$ENDIF UNIX}
   {$ELSE}
-   {$IFDEF UNIX}
-   Libc,
-   {$ENDIF UNIX}
+    {$IFNDEF POSIX}
+      ,Libc
+    {$ENDIF}
   {$ENDIF}
-  SysUtils;
 {$ELSE}
-  SysUtils,
-  Windows;
-{$ENDIF}
+ ,Windows
+{$ENDIF};
 
 
 {$IFDEF CIL}
 const
-  {$IFDEF LINUX}
-  DLLSSLName = 'libssl.so';
-  DLLUtilName = 'libcrypto.so';
-  {$ELSE}
-  DLLSSLName = 'ssleay32.dll';
-  DLLUtilName = 'libeay32.dll';
-  {$ENDIF}
+ {$IFDEF LINUX}
+  DLLSSLNames: array[1..1] of string = ('libssl.so');
+  DLLUtilNames: array[1..1] of string = ('libcrypto.so');
+ {$ELSE}
+  DLLSSLNames: array[1..1] of string = ('ssleay32.dll');
+  DLLUtilNames: array[1..1] of string = ('libeay32.dll');
+ {$ENDIF}
 {$ELSE}
 var
-  {$IFNDEF MSWINDOWS}
-    {$IFDEF DARWIN}
-    DLLSSLName: string = 'libssl.dylib';
-    DLLUtilName: string = 'libcrypto.dylib';
-    {$ELSE}
-     {$IFDEF OS2}
-      {$IFDEF OS2GCC}
-    DLLSSLName: string = 'kssl.dll';
-    DLLUtilName: string = 'kcrypto.dll';
-      {$ELSE OS2GCC}
-    DLLSSLName: string = 'ssl.dll';
-    DLLUtilName: string = 'crypto.dll';
-      {$ENDIF OS2GCC}
-     {$ELSE OS2}
-    DLLSSLName: string = 'libssl.so';
-    DLLUtilName: string = 'libcrypto.so';
-     {$ENDIF OS2}
-    {$ENDIF}
+ {$IFNDEF MSWINDOWS}
+  {$IFDEF DARWIN}
+   DLLSSLNames: array[1..1] of string = ('libssl.dylib');
+   DLLUtilNames: array[1..1] of string = ('libcrypto.dylib');
   {$ELSE}
-  DLLSSLName: string = 'ssleay32.dll';
-  DLLSSLName2: string = 'libssl32.dll';
-  DLLUtilName: string = 'libeay32.dll';
+   {$IFDEF OS2}
+    {$IFDEF OS2GCC}
+     DLLSSLNames: array[1..2] of string = ('kssl10.dll','kssl.dll');
+     DLLUtilNames: array[1..2] of string = ('kcrypt10.dll','kcrypto.dll');
+    {$ELSE OS2GCC}
+     DLLSSLNames: array[1..2] of string = ('emssl10.dll','ssl.dll');
+     DLLUtilNames: array[1..2] of string = ('emcrpt10.dll','crypto.dll');
+    {$ENDIF OS2GCC}
+   {$ELSE OS2}
+    DLLSSLNames: array[1..17] of string = ('libssl.so',  // this file only exist in dev-packages that are not installed by default on most distributions
+                                           'libssl.so.3',
+                                           'libssl.so.1.1', 'libssl.so.10', 'libssl.so.1.1.1', 'libssl.so.1.1.0',
+                                           'libssl.so.1.0.2', 'libssl.so.1.0.1', 'libssl.so.1.0.0',
+                                           'libssl.so.0.9.8', 'libssl.so.0.9.7', 'libssl.so.0.9.6', 'libssl.so.0.9.5',
+                                           'libssl.so.0.9.4', 'libssl.so.0.9.3', 'libssl.so.0.9.2', 'libssl.so.0.9.1'
+                                          );
+    DLLUtilNames: array[1..17] of string = ('libcrypto.so', // this file only exist in dev-packages that are not installed by default on most distributions
+                                            'libcrypto.so.3',
+                                            'libcrypto.so.1.1', 'libcrypto.so.10', 'libcrypto.so.1.1.1', 'libcrypto.so.1.1.0',
+                                            'libcrypto.so.1.0.2', 'libcrypto.so.1.0.1', 'libcrypto.so.1.0.0',
+                                            'libcrypto.so.0.9.8', 'libcrypto.so.0.9.7', 'libcrypto.so.0.9.6', 'libcrypto.so.0.9.5',
+                                            'libcrypto.so.0.9.4', 'libcrypto.so.0.9.3', 'libcrypto.so.0.9.2', 'libcrypto.so.0.9.1'
+                                           );
+   {$ENDIF OS2}
   {$ENDIF}
-{$IFDEF MSWINDOWS}
-const
-  LibCount = 5;
-  SSLLibNames: array[0..LibCount-1] of string = (
-    // OpenSSL v3.0
-    {$IFDEF WIN64}
-    'libssl-3-x64.dll',
-    {$ELSE}
-    'libssl-3.dll',
-    {$ENDIF}
-    // OpenSSL v1.1.x
-    {$IFDEF WIN64}
-    'libssl-1_1-x64.dll',
-    {$ELSE}
-    'libssl-1_1.dll',
-    {$ENDIF}
-    // OpenSSL v1.0.2 distinct names for x64 and x86
-    {$IFDEF WIN64}
-    'ssleay32-x64.dll',
-    {$ELSE}
-    'ssleay32-x86.dll',
-    {$ENDIF}
-    // OpenSSL v1.0.2
-    'ssleay32.dll',
-    // OpenSSL (ancient)
-    'libssl32.dll'
-  );
-  CryptoLibNames: array[0..LibCount-1] of string = (
-    // OpenSSL v3.0
-    {$IFDEF WIN64}
-    'libcrypto-3-x64.dll',
-    {$ELSE}
-    'libcrypto-3.dll',
-    {$ENDIF}
-    // OpenSSL v1.1.x
-    {$IFDEF WIN64}
-    'libcrypto-1_1-x64.dll',
-    {$ELSE}
-    'libcrypto-1_1.dll',
-    {$ENDIF}
-    // OpenSSL v1.0.2 distinct names for x64 and x86
-    {$IFDEF WIN64}
-    'libeay32-x64.dll',
-    {$ELSE}
-    'libeay32-x86.dll',
-    {$ENDIF}
-    // OpenSSL v1.0.2
-    'libeay32.dll',
-    // OpenSSL (ancient)
-    'libeay32.dll'
-  );
-{$ENDIF}
+ {$ELSE}
+  DLLSSLNames: array[1..5] of string = ({$IfDef WIN64}
+                                         'libssl-3-x64.dll','libssl-1_1-x64.dll'
+                                        {$Else}
+                                         'libssl-3.dll','libssl-1_1.dll'
+                                        {$EndIf},
+                                        'ssleay32.dll', 'libssl32.dll', 'libssl.dll');
+  DLLUtilNames: array[1..5] of string = ({$IfDef WIN64}
+                                          'libcrypto-3-x64.dll','libcrypto-1_1-x64.dll'
+                                         {$Else}
+                                          'libcrypto-3.dll','libcrypto-1_1.dll'
+                                         {$EndIf},
+                                         'libeay32.dll', 'libcrypto.dll', 'libeay.dll');
+ {$ENDIF}
 {$ENDIF}
 
 type
@@ -205,6 +187,7 @@ type
   PSSL_METHOD = SslPtr;
   PX509 = SslPtr;
   PX509_NAME = SslPtr;
+  PX509_STORE = SslPtr;
   PEVP_MD	= SslPtr;
   PInteger = ^Integer;
   PBIO_METHOD = SslPtr;
@@ -240,9 +223,13 @@ const
   SSL_ERROR_WANT_CONNECT = 7;
   SSL_ERROR_WANT_ACCEPT = 8;
 
+  SSL_CTRL_CHAIN = 88;
+  SSL_CTRL_CHAIN_CERT = 89;
+
   SSL_OP_NO_SSLv2 = $01000000;
   SSL_OP_NO_SSLv3 = $02000000;
   SSL_OP_NO_TLSv1 = $04000000;
+  SSL_OP_LEGACY_SERVER_CONNECT = $00000004;
   SSL_OP_ALL = $000FFFFF;
   SSL_VERIFY_NONE = $00;
   SSL_VERIFY_PEER = $01;
@@ -294,9 +281,17 @@ const
   EVP_PKEY_RSA = 6;
 
   SSL_CTRL_SET_TLSEXT_HOSTNAME = 55;
+  SSL_CTRL_SET_MIN_PROTO_VERSION = 123;
+  SSL_CTRL_SET_MAX_PROTO_VERSION = 124;
+
   TLSEXT_NAMETYPE_host_name = 0;
 
+  TLS1_VERSION = $0301;
+  TLS1_1_VERSION = $0302;
+  TLS1_2_VERSION = $0303;
+  TLS1_3_VERSION = $0304;
 var
+  SSLLibPath: String = '';
   SSLLibHandle: TLibHandle = 0;
   SSLUtilHandle: TLibHandle = 0;
   SSLLibFile: string = '';
@@ -307,6 +302,11 @@ var
     SetLastError = False, CallingConvention= CallingConvention.cdecl,
     EntryPoint = 'SSL_get_error')]
     function SslGetError(s: PSSL; ret_code: Integer): Integer; external;
+
+  [DllImport(DLLSSLName, CharSet = CharSet.Ansi,
+    SetLastError = False, CallingConvention= CallingConvention.cdecl,
+    EntryPoint = 'OpenSSL_version')]
+    function OpenSSLVersion(t: cint): String; external;
 
   [DllImport(DLLSSLName, CharSet = CharSet.Ansi,
     SetLastError = False, CallingConvention= CallingConvention.cdecl,
@@ -676,6 +676,11 @@ var
 
   [DllImport(DLLUtilName, CharSet = CharSet.Ansi,
     SetLastError = False, CallingConvention= CallingConvention.cdecl,
+    EntryPoint =  'RAND_poll')]
+    procedure RandPoll; external;
+
+  [DllImport(DLLUtilName, CharSet = CharSet.Ansi,
+    SetLastError = False, CallingConvention= CallingConvention.cdecl,
     EntryPoint =  'BIO_new')]
     function BioNew(b: PBIO_METHOD): PBIO; external;
 
@@ -770,7 +775,6 @@ var
   function SslGetError(s: PSSL; ret_code: Integer):Integer;
   function SslLibraryInit:Integer;
   procedure SslLoadErrorStrings;
-//  function SslCtxSetCipherList(arg0: PSSL_CTX; str: PChar):Integer;
   function SslCtxSetCipherList(arg0: PSSL_CTX; var str: AnsiString):Integer;
   function SslCtxNew(meth: PSSL_METHOD):PSSL_CTX;
   procedure SslCtxFree(arg0: PSSL_CTX);
@@ -784,19 +788,19 @@ var
   function SslMethodTLS:PSSL_METHOD;
   function SslCtxUsePrivateKey(ctx: PSSL_CTX; pkey: SslPtr):Integer;
   function SslCtxUsePrivateKeyASN1(pk: integer; ctx: PSSL_CTX; d: AnsiString; len: integer):Integer;
-//  function SslCtxUsePrivateKeyFile(ctx: PSSL_CTX; const _file: PChar; _type: Integer):Integer;
   function SslCtxUsePrivateKeyFile(ctx: PSSL_CTX; const _file: AnsiString; _type: Integer):Integer;
   function SslCtxUseCertificate(ctx: PSSL_CTX; x: SslPtr):Integer;
   function SslCtxUseCertificateASN1(ctx: PSSL_CTX; len: integer; d: AnsiString):Integer;
   function SslCtxUseCertificateFile(ctx: PSSL_CTX; const _file: AnsiString; _type: Integer):Integer;
-//  function SslCtxUseCertificateChainFile(ctx: PSSL_CTX; const _file: PChar):Integer;
   function SslCtxUseCertificateChainFile(ctx: PSSL_CTX; const _file: AnsiString):Integer;
   function SslCtxCheckPrivateKeyFile(ctx: PSSL_CTX):Integer;
   procedure SslCtxSetDefaultPasswdCb(ctx: PSSL_CTX; cb: PPasswdCb);
   procedure SslCtxSetDefaultPasswdCbUserdata(ctx: PSSL_CTX; u: SslPtr);
-//  function SslCtxLoadVerifyLocations(ctx: PSSL_CTX; const CAfile: PChar; const CApath: PChar):Integer;
   function SslCtxLoadVerifyLocations(ctx: PSSL_CTX; const CAfile: AnsiString; const CApath: AnsiString):Integer;
   function SslCtxCtrl(ctx: PSSL_CTX; cmd: integer; larg: integer; parg: SslPtr): integer;
+  function SSLCtxSetOptions(ctx: PSSL_CTX; options: Integer): Integer;
+  function SslCtxSetMinProtoVersion(ctx: PSSL_CTX; version: integer): integer;
+  function SslCtxSetMaxProtoVersion(ctx: PSSL_CTX; version: integer): integer;
   function SslNew(ctx: PSSL_CTX):PSSL;
   procedure SslFree(ssl: PSSL);
   function SslAccept(ssl: PSSL):Integer;
@@ -823,7 +827,6 @@ var
   function X509GetSubjectName(a: PX509):PX509_NAME;
   function X509GetIssuerName(a: PX509):PX509_NAME;
   function X509NameHash(x: PX509_NAME):Cardinal;
-//  function SslX509Digest(data: PX509; _type: PEVP_MD; md: PChar; len: PInteger):Integer;
   function X509Digest(data: PX509; _type: PEVP_MD; md: AnsiString; var len: Integer):Integer;
   function X509print(b: PBIO; a: PX509): integer;
   function X509SetVersion(x: PX509; version: integer): integer;
@@ -841,8 +844,9 @@ var
   function EvpPkeyAssign(pkey: EVP_PKEY; _type: integer; key: Prsa): integer;
   function EvpGetDigestByName(Name: AnsiString): PEVP_MD;
   procedure EVPcleanup;
-//  function ErrErrorString(e: integer; buf: PChar): PChar;
+  function OpenSSLversion(t: integer): Ansistring;
   function SSLeayversion(t: integer): Ansistring;
+  function OpenSSLVersionNum(): Integer;
   procedure ErrErrorString(e: integer; var buf: Ansistring; len: integer);
   function ErrGetError: integer;
   procedure ErrClearError;
@@ -851,6 +855,7 @@ var
   procedure OPENSSLaddallalgorithms;
   procedure CRYPTOcleanupAllExData;
   procedure RandScreen;
+  procedure RandPoll;
   function BioNew(b: PBIO_METHOD): PBIO;
   procedure BioFreeAll(b: PBIO);
   function BioSMem: PBIO_METHOD;
@@ -869,7 +874,11 @@ var
   function d2iX509bio(b:PBIO; x:PX509):  PX509;    {pf}
   function PEMReadBioX509(b:PBIO; {var x:PX509;}x:PSslPtr; callback:PFunction; cb_arg: SslPtr):  PX509;    {pf}
   procedure SkX509PopFree(st: PSTACK; func: TSkPopFreeFunc); {pf}
-
+  function OPENSSL_sk_num(Stack: PSTACK): Integer;
+  function OPENSSL_sk_value(Stack: PSTACK; Item: Integer): PAnsiChar;
+  procedure OPENSSL_sk_pop_free(Stack: PSTACK; func: TSkPopFreeFunc);
+  function X509_STORE_add_cert(Store: PX509_STORE; Cert: PX509): Integer;
+  function SSL_CTX_get_cert_store(const Ctx: PSSL_CTX): PX509_STORE;
 
   function i2dPrivateKeyBio(b: PBIO; pkey: EVP_PKEY): integer;
 
@@ -884,12 +893,16 @@ function IsSSLloaded: Boolean;
 function InitSSLInterface: Boolean;
 function DestroySSLInterface: Boolean;
 
+function LibNumVersion: String;
+function LibVersionIsGreaterThan1_0_0: Boolean;
+
 var
   _X509Free: TX509Free = nil; {pf}
 
 implementation
 
 uses
+  StrUtils,
 {$IFDEF OS2}
   Sockets,
 {$ENDIF OS2}
@@ -924,6 +937,9 @@ type
   TSslCtxSetDefaultPasswdCbUserdata = procedure(ctx: PSSL_CTX; u: SslPtr); cdecl;
   TSslCtxLoadVerifyLocations = function(ctx: PSSL_CTX; const CAfile: PAnsiChar; const CApath: PAnsiChar):Integer; cdecl;
   TSslCtxCtrl = function(ctx: PSSL_CTX; cmd: integer; larg: integer; parg: SslPtr): integer; cdecl;
+  TSSLCtxSetOptions = function(ctx: PSSL_CTX; options: Integer): Integer; cdecl;
+  TSslCtxSetMinProtoVersion = function(ctx: PSSL_CTX; version: integer): integer; cdecl;
+  TSslCtxSetMaxProtoVersion = function(ctx: PSSL_CTX; version: integer): integer; cdecl;
   TSslNew = function(ctx: PSSL_CTX):PSSL; cdecl;
   TSslFree = procedure(ssl: PSSL); cdecl;
   TSslAccept = function(ssl: PSSL):Integer; cdecl;
@@ -946,6 +962,16 @@ type
   TSSLSetTlsextHostName = function(ssl: PSSL; buf: PAnsiChar):Integer; cdecl;
 
 // libeay.dll
+  TOPENSSL_sk_new_null =  function: PSTACK; cdecl;
+  TOPENSSL_sk_num = function(Stack: PSTACK): Integer; cdecl;
+  TOPENSSL_sk_value = function(Stack: PSTACK; Item: Integer): PAnsiChar; cdecl;
+  TOPENSSL_sk_free = procedure(Stack: PSTACK); cdecl;
+  TOPENSSL_sk_pop_free = procedure(Stack: PSTACK; func: TSkPopFreeFunc); cdecl;
+  TOPENSSL_sk_insert = function(Stack: PSTACK; Data: PAnsiChar; Index: Integer): Integer; cdecl;
+  TX509_dup = function(X: PX509): PX509; cdecl;
+  TSSL_CTX_get_cert_store =  function(const Ctx: PSSL_CTX): PX509_STORE;cdecl;
+  TX509_STORE_add_cert = function(Store: PX509_STORE; Cert: PX509): Integer; cdecl;
+
   TX509New = function: PX509; cdecl;
   TX509NameOneline = function(a: PX509_NAME; buf: PAnsiChar; size: Integer):PAnsiChar; cdecl;
   TX509GetSubjectName = function(a: PX509):PX509_NAME; cdecl;
@@ -968,7 +994,8 @@ type
   TEvpPkeyAssign = function(pkey: EVP_PKEY; _type: integer; key: Prsa): integer; cdecl;
   TEvpGetDigestByName = function(Name: PAnsiChar): PEVP_MD; cdecl;
   TEVPcleanup = procedure; cdecl;
-  TSSLeayversion = function(t: integer): PAnsiChar; cdecl;
+  TOpenSSLversion = function(t: integer): PAnsiChar; cdecl;
+  TOpenSSLVersionNum = function(): integer; cdecl;
   TErrErrorString = procedure(e: integer; buf: PAnsiChar; len: integer); cdecl;
   TErrGetError = function: integer; cdecl;
   TErrClearError = procedure; cdecl;
@@ -977,6 +1004,7 @@ type
   TOPENSSLaddallalgorithms = procedure; cdecl;
   TCRYPTOcleanupAllExData = procedure; cdecl;
   TRandScreen = procedure; cdecl;
+  TRandPoll = procedure; cdecl;
   TBioNew = function(b: PBIO_METHOD): PBIO; cdecl;
   TBioFreeAll = procedure(b: PBIO); cdecl;
   TBioSMem = function: PBIO_METHOD; cdecl;
@@ -994,7 +1022,6 @@ type
   Ti2dX509bio = function(b: PBIO; x: PX509): integer; cdecl;
   Td2iX509bio = function(b:PBIO;  x:PX509):   PX509;   cdecl; {pf}
   TPEMReadBioX509 = function(b:PBIO;  {var x:PX509;}x:PSslPtr; callback:PFunction; cb_arg:SslPtr): PX509;   cdecl; {pf}
-  TSkX509PopFree = procedure(st: PSTACK; func: TSkPopFreeFunc); cdecl; {pf}
   Ti2dPrivateKeyBio= function(b: PBIO; pkey: EVP_PKEY): integer; cdecl;
 
   // 3DES functions
@@ -1033,6 +1060,9 @@ var
   _SslCtxSetDefaultPasswdCbUserdata: TSslCtxSetDefaultPasswdCbUserdata = nil;
   _SslCtxLoadVerifyLocations: TSslCtxLoadVerifyLocations = nil;
   _SslCtxCtrl: TSslCtxCtrl = nil;
+  _SSLCtxSetOptions: TSSLCtxSetOptions = nil;
+  _SslCtxSetMinProtoVersion: TSslCtxSetMinProtoVersion = nil;
+  _SslCtxSetMaxProtoVersion: TSslCtxSetMaxProtoVersion = nil;
   _SslNew: TSslNew = nil;
   _SslFree: TSslFree = nil;
   _SslAccept: TSslAccept = nil;
@@ -1053,6 +1083,15 @@ var
   _SslSet1Host: TSslSet1Host = nil;
 
 // libeay.dll
+  _OPENSSL_sk_new_null: TOPENSSL_sk_new_null  = nil;
+  _OPENSSL_sk_num: TOPENSSL_sk_num  = nil;
+  _OPENSSL_sk_value: TOPENSSL_sk_value  = nil;
+  _OPENSSL_sk_free: TOPENSSL_sk_free   = nil;
+  _OPENSSL_sk_pop_free: TOPENSSL_sk_pop_free = nil;
+  _OPENSSL_sk_insert: TOPENSSL_sk_insert = nil;
+  _SSL_CTX_get_cert_store : TSSL_CTX_get_cert_store = nil;
+  _X509_STORE_add_cert : TX509_STORE_add_cert = nil;
+
   _X509New: TX509New = nil;
   _X509NameOneline: TX509NameOneline = nil;
   _X509GetSubjectName: TX509GetSubjectName = nil;
@@ -1074,7 +1113,8 @@ var
   _EvpPkeyAssign: TEvpPkeyAssign = nil;
   _EvpGetDigestByName: TEvpGetDigestByName = nil;
   _EVPcleanup: TEVPcleanup = nil;
-  _SSLeayversion: TSSLeayversion = nil;
+  _OpenSSLversion: TOpenSSLversion = nil;
+  _OpenSSLVersionNum: TOpenSSLVersionNum = Nil;
   _ErrErrorString: TErrErrorString = nil;
   _ErrGetError: TErrGetError = nil;
   _ErrClearError: TErrClearError = nil;
@@ -1083,6 +1123,7 @@ var
   _OPENSSLaddallalgorithms: TOPENSSLaddallalgorithms = nil;
   _CRYPTOcleanupAllExData: TCRYPTOcleanupAllExData = nil;
   _RandScreen: TRandScreen = nil;
+  _RandPoll: TRandPoll = nil;
   _BioNew: TBioNew = nil;
   _BioFreeAll: TBioFreeAll = nil;
   _BioSMem: TBioSMem = nil;
@@ -1100,7 +1141,6 @@ var
   _i2dX509bio: Ti2dX509bio = nil;
   _d2iX509bio: Td2iX509bio = nil; {pf}
   _PEMReadBioX509: TPEMReadBioX509 = nil; {pf}
-  _SkX509PopFree: TSkX509PopFree = nil; {pf}
   _i2dPrivateKeyBio: Ti2dPrivateKeyBio = nil;
 
   // 3DES functions
@@ -1112,11 +1152,18 @@ var
   _CRYPTOSetLockingCallback: TCRYPTOSetLockingCallback = nil;
 {$ENDIF}
 
+type
+  {$IFDEF POSIX}
+    TCriticalSectionList = TList<TCriticalSection>;
+  {$ELSE}
+    TCriticalSectionList = TList;
+  {$ENDIF}
+
 var
   SSLCS: TCriticalSection;
   SSLloaded: boolean = false;
 {$IFNDEF CIL}
-  Locks: TList;
+  Locks: TCriticalSectionList;
 {$ENDIF}
 
 {$IFNDEF CIL}
@@ -1143,7 +1190,6 @@ begin
     _SslLoadErrorStrings;
 end;
 
-//function SslCtxSetCipherList(arg0: PSSL_CTX; str: PChar):Integer;
 function SslCtxSetCipherList(arg0: PSSL_CTX; var str: AnsiString):Integer;
 begin
   if InitSSLInterface and Assigned(_SslCtxSetCipherList) then
@@ -1246,7 +1292,6 @@ begin
     Result := 0;
 end;
 
-//function SslCtxUsePrivateKeyFile(ctx: PSSL_CTX; const _file: PChar; _type: Integer):Integer;
 function SslCtxUsePrivateKeyFile(ctx: PSSL_CTX; const _file: AnsiString; _type: Integer):Integer;
 begin
   if InitSSLInterface and Assigned(_SslCtxUsePrivateKeyFile) then
@@ -1279,7 +1324,6 @@ begin
     Result := 0;
 end;
 
-//function SslCtxUseCertificateChainFile(ctx: PSSL_CTX; const _file: PChar):Integer;
 function SslCtxUseCertificateChainFile(ctx: PSSL_CTX; const _file: AnsiString):Integer;
 begin
   if InitSSLInterface and Assigned(_SslCtxUseCertificateChainFile) then
@@ -1308,7 +1352,6 @@ begin
     _SslCtxSetDefaultPasswdCbUserdata(ctx, u);
 end;
 
-//function SslCtxLoadVerifyLocations(ctx: PSSL_CTX; const CAfile: PChar; const CApath: PChar):Integer;
 function SslCtxLoadVerifyLocations(ctx: PSSL_CTX; const CAfile: AnsiString; const CApath: AnsiString):Integer;
 begin
   if InitSSLInterface and Assigned(_SslCtxLoadVerifyLocations) then
@@ -1321,6 +1364,30 @@ function SslCtxCtrl(ctx: PSSL_CTX; cmd: integer; larg: integer; parg: SslPtr): i
 begin
   if InitSSLInterface and Assigned(_SslCtxCtrl) then
     Result := _SslCtxCtrl(ctx, cmd, larg, parg)
+  else
+    Result := 0;
+end;
+
+function SSLCtxSetOptions(ctx: PSSL_CTX; options: Integer): Integer;
+begin
+  if InitSSLInterface and Assigned(_SSLCtxSetOptions) then
+    Result := _SSLCtxSetOptions(ctx, options)
+  else
+    Result := 0;
+end;
+
+function SslCtxSetMinProtoVersion(ctx: PSSL_CTX; version: integer): integer;
+begin
+  if InitSSLInterface and Assigned(_SslCtxSetMinProtoVersion) then
+    Result := _SslCtxSetMinProtoVersion(ctx, version)
+  else
+    Result := 0;
+end;
+
+function SslCtxSetMaxProtoVersion(ctx: PSSL_CTX; version: integer): integer;
+begin
+  if InitSSLInterface and Assigned(_SslCtxSetMaxProtoVersion) then
+    Result := _SslCtxSetMaxProtoVersion(ctx, version)
   else
     Result := 0;
 end;
@@ -1363,7 +1430,6 @@ begin
     Result := -1;
 end;
 
-//function SslRead(ssl: PSSL; buf: PChar; num: Integer):Integer;
 function SslRead(ssl: PSSL; buf: SslPtr; num: Integer):Integer;
 begin
   if InitSSLInterface and Assigned(_SslRead) then
@@ -1372,7 +1438,6 @@ begin
     Result := -1;
 end;
 
-//function SslPeek(ssl: PSSL; buf: PChar; num: Integer):Integer;
 function SslPeek(ssl: PSSL; buf: SslPtr; num: Integer):Integer;
 begin
   if InitSSLInterface and Assigned(_SslPeek) then
@@ -1381,7 +1446,6 @@ begin
     Result := -1;
 end;
 
-//function SslWrite(ssl: PSSL; const buf: PChar; num: Integer):Integer;
 function SslWrite(ssl: PSSL; buf: SslPtr; num: Integer):Integer;
 begin
   if InitSSLInterface and Assigned(_SslWrite) then
@@ -1398,7 +1462,6 @@ begin
     Result := 0;
 end;
 
-//function SslGetVersion(ssl: PSSL):PChar;
 function SslGetVersion(ssl: PSSL):AnsiString;
 begin
   if InitSSLInterface and Assigned(_SslGetVersion) then
@@ -1433,7 +1496,6 @@ begin
     Result := nil;
 end;
 
-//function SSLCipherGetName(c: SslPtr):PChar;
 function SSLCipherGetName(c: SslPtr):AnsiString;
 begin
   if InitSSLInterface and Assigned(_SSLCipherGetName) then
@@ -1491,7 +1553,6 @@ begin
     _X509Free(x);
 end;
 
-//function SslX509NameOneline(a: PX509_NAME; buf: PChar; size: Integer):PChar;
 function X509NameOneline(a: PX509_NAME; var buf: AnsiString; size: Integer):AnsiString;
 begin
   if InitSSLInterface and Assigned(_X509NameOneline) then
@@ -1524,7 +1585,6 @@ begin
     Result := 0;
 end;
 
-//function SslX509Digest(data: PX509; _type: PEVP_MD; md: PChar; len: PInteger):Integer;
 function X509Digest(data: PX509; _type: PEVP_MD; md: AnsiString; var len: Integer):Integer;
 begin
   if InitSSLInterface and Assigned(_X509Digest) then
@@ -1547,12 +1607,25 @@ begin
     _EvpPkeyFree(pk);
 end;
 
-function SSLeayversion(t: integer): Ansistring;
+function OpenSSLversion(t: integer): Ansistring;
 begin
-  if InitSSLInterface and Assigned(_SSLeayversion) then
-    Result := PAnsiChar(_SSLeayversion(t))
+  if InitSSLInterface and Assigned(_OpenSSLversion) then
+    Result := _OpenSSLversion(t)
   else
     Result := '';
+end;
+
+function SSLeayversion(t: integer): Ansistring;
+begin
+  Result := OpenSSLVersion(t);
+end;
+
+function OpenSSLVersionNum: Integer;
+begin
+  if InitSSLInterface and Assigned(_OpenSSLVersionNum) then
+    Result := _OpenSSLVersionNum()
+  else
+    Result := 0;
 end;
 
 procedure ErrErrorString(e: integer; var buf: Ansistring; len: integer);
@@ -1612,6 +1685,12 @@ begin
     _RandScreen;
 end;
 
+procedure RandPoll;
+begin
+  if InitSSLInterface and Assigned(_RandPoll) then
+    _RandPoll;
+end;
+
 function BioNew(b: PBIO_METHOD): PBIO;
 begin
   if InitSSLInterface and Assigned(_BioNew) then
@@ -1642,7 +1721,6 @@ begin
     Result := 0;
 end;
 
-//function BioRead(b: PBIO; Buf: PChar; Len: integer): integer;
 function BioRead(b: PBIO; var Buf: AnsiString; Len: integer): integer;
 begin
   if InitSSLInterface and Assigned(_BioRead) then
@@ -1651,7 +1729,6 @@ begin
     Result := -2;
 end;
 
-//function BioWrite(b: PBIO; Buf: PChar; Len: integer): integer;
 function BioWrite(b: PBIO; Buf: AnsiString; Len: integer): integer;
 begin
   if InitSSLInterface and Assigned(_BioWrite) then
@@ -1809,10 +1886,47 @@ begin
     Result := nil;
 end;
 
+function OPENSSL_sk_num(Stack: PSTACK): Integer;
+begin
+  if InitSSLInterface and Assigned(_OPENSSL_sk_num) then
+    Result := _OPENSSL_sk_num(Stack)
+  else
+    Result := -1;
+end;
+
+function SSL_CTX_get_cert_store(const Ctx: PSSL_CTX): PX509_STORE;
+begin
+  if InitSSLInterface and Assigned(_SSL_CTX_get_cert_store) then
+    Result := _SSL_CTX_get_cert_store(Ctx)
+  else
+    Result := Nil;
+end;
+
+function OPENSSL_sk_value(Stack: PSTACK; Item: Integer): PAnsiChar;
+begin
+  if InitSSLInterface and Assigned(_OPENSSL_sk_value) then
+    Result := _OPENSSL_sk_value(Stack, Item)
+  else
+    Result := Nil;
+end;
+
+procedure OPENSSL_sk_pop_free(Stack: PSTACK; func: TSkPopFreeFunc);
+begin
+  if InitSSLInterface and Assigned(_OPENSSL_sk_pop_free) then
+    _OPENSSL_sk_pop_free(Stack, func);
+end;
+
+function X509_STORE_add_cert(Store: PX509_STORE; Cert: PX509): Integer;
+begin
+  if InitSSLInterface and Assigned(_X509_STORE_add_cert) then
+    Result := _X509_STORE_add_cert(Store, Cert)
+  else
+    Result := -1;
+end;
+
 procedure SkX509PopFree(st: PSTACK; func:TSkPopFreeFunc); {pf}
 begin
-  if InitSSLInterface and Assigned(_SkX509PopFree) then
-    _SkX509PopFree(st,func);
+  OPENSSL_sk_pop_free(st, func);
 end;
 
 function i2dPrivateKeyBio(b: PBIO; pkey: EVP_PKEY): integer;
@@ -1876,7 +1990,7 @@ begin
     _DESecbencrypt(Input, output, ks, enc);
 end;
 
-procedure locking_callback(mode, ltype: integer; lfile: PChar; line: integer); cdecl;
+procedure locking_callback(mode, ltype: integer; lfile: PAnsiChar; line: integer); cdecl;
 begin
   if (mode and 1) > 0 then
     TCriticalSection(Locks[ltype]).Enter
@@ -1889,7 +2003,7 @@ var
   n: integer;
   max: integer;
 begin
-  Locks := TList.Create;
+  Locks := TCriticalSectionList.Create;
   max := _CRYPTOnumlocks;
   for n := 1 to max do
     Locks.Add(TCriticalSection.Create);
@@ -1910,10 +2024,16 @@ end;
 
 function LoadLib(const Value: String): HModule;
 begin
+  if (SSLLibPath <> '') then
+  begin
+    if (RightStr(SSLLibPath, Length(PathDelim)) <> PathDelim) then
+      SSLLibPath := SSLLibPath + PathDelim;
+  end;
+
 {$IFDEF CIL}
-  Result := LoadLibrary(Value);
+  Result := LoadLibrary(SSLLibPath + Value);
 {$ELSE}
-  Result := LoadLibrary(PChar(Value));
+  Result := LoadLibrary(PChar(SSLLibPath + Value));
 {$ENDIF}
 end;
 
@@ -1936,18 +2056,47 @@ begin
   SetLength(Result, n);
 end;
 
+Function LoadLibraries : Boolean;
+var
+  i: Integer;
+begin
+  for i := low(DLLUtilNames) to high(DLLUtilNames) do
+  begin
+    SSLUtilHandle := LoadLib(DLLUtilNames[i]);
+    if SSLUtilHandle <> 0 then
+      break;
+  end;
+
+  {$IfDef MSWINDOWS}
+   if (i <= high(DLLSSLNames)) then
+     SSLLibHandle := LoadLib(DLLSSLNames[i]);  // Use same DLL pair
+  {$Else}
+   for i := low(DLLSSLNames) to high(DLLSSLNames) do
+   begin
+     SSLLibHandle := LoadLib(DLLSSLNames[i]);
+     if SSLLibHandle <> 0 then
+       break;
+   end;
+  {$EndIf}
+
+  {$IfDef MSWINDOWS}
+  if (SSLUtilHandle <> 0) then
+    SSLUtilFile := GetLibFileName(SSLUtilHandle);
+
+  if (SSLLibHandle <> 0) then
+    SSLLibFile := GetLibFileName(SSLLibHandle);
+  {$EndIf}
+
+  Result := (SSLLibHandle<>0) and (SSLUtilHandle<>0);
+end;
+
 function InitSSLInterface: Boolean;
 var
-  s: string;
-  i: integer;
+  Ok: Boolean;
 begin
-  {pf}
-  if SSLLoaded then
-    begin
-      Result := TRUE;
-      exit;
-    end;
-  {/pf}
+  Result:=IsSSLloaded;
+  if Result then
+    exit;
   SSLCS.Enter;
   try
     if not IsSSLloaded then
@@ -1955,27 +2104,22 @@ begin
 {$IFDEF CIL}
       SSLLibHandle := 1;
       SSLUtilHandle := 1;
+      Ok := True;
 {$ELSE}
-      // Note: It's important to ensure that the libraries both come from the
-      // same directory, preferably the one of the executable. Otherwise a
-      // version mismatch could easily occur.
-      {$IFDEF MSWINDOWS}
-      for i := 0 to Pred(LibCount) do
+      {$IfDef ANDROID}
+      if (SSLLibPath = '') then     // Try to load from "./assets/internal/" first
+        SSLLibPath := {$IFNDEF FPC}TPath.GetDocumentsPath{$ELSE}'./assets/internal/'{$ENDIF} ;
+      Ok := LoadLibraries;
+      if (not Ok) then         // Try System Default Lib
       begin
-        SSLUtilHandle := LoadLib(CryptoLibNames[i]);
-        if SSLUtilHandle <> 0 then
-        begin
-          s := ExtractFilePath(GetLibFileName(SSLUtilHandle));
-          SSLLibHandle := LoadLib(s + SSLLibNames[i]);
-          Break;
-        end;
+        SSLLibPath := '';
+        Ok := LoadLibraries;
       end;
-      {$ELSE}
-      SSLUtilHandle := LoadLib(DLLUtilName);
-      SSLLibHandle := LoadLib(DLLSSLName);
-      {$ENDIF}
+      {$Else}
+      Ok := LoadLibraries;
+      {$EndIf}
 {$ENDIF}
-      if (SSLLibHandle <> 0) and (SSLUtilHandle <> 0) then
+      if Ok then
       begin
 {$IFNDEF CIL}
         _SslGetError := GetProcAddr(SSLLibHandle, 'SSL_get_error');
@@ -2006,6 +2150,9 @@ begin
         _SslCtxSetDefaultPasswdCbUserdata := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_default_passwd_cb_userdata');
         _SslCtxLoadVerifyLocations := GetProcAddr(SSLLibHandle, 'SSL_CTX_load_verify_locations');
         _SslCtxCtrl := GetProcAddr(SSLLibHandle, 'SSL_CTX_ctrl');
+        _SSLCtxSetOptions := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_options');
+        _SslCtxSetMinProtoVersion := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_min_proto_version');
+        _SslCtxSetMaxProtoVersion := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_max_proto_version');
         _SslNew := GetProcAddr(SSLLibHandle, 'SSL_new');
         _SslFree := GetProcAddr(SSLLibHandle, 'SSL_free');
         _SslAccept := GetProcAddr(SSLLibHandle, 'SSL_accept');
@@ -2015,7 +2162,10 @@ begin
         _SslPeek := GetProcAddr(SSLLibHandle, 'SSL_peek');
         _SslWrite := GetProcAddr(SSLLibHandle, 'SSL_write');
         _SslPending := GetProcAddr(SSLLibHandle, 'SSL_pending');
-        _SslGetPeerCertificate := GetProcAddr(SSLLibHandle, 'SSL_get_peer_certificate');
+        _SslGetPeerCertificate := GetProcAddr(SSLLibHandle, 'SSL_get1_peer_certificate');
+        if not Assigned(_SslGetPeerCertificate) then
+          _SslGetPeerCertificate := GetProcAddr(SSLLibHandle, 'SSL_get_peer_certificate');
+         
         _SslGetVersion := GetProcAddr(SSLLibHandle, 'SSL_get_version');
         _SslCtxSetVerify := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_verify');
         _SslGetCurrentCipher := GetProcAddr(SSLLibHandle, 'SSL_get_current_cipher');
@@ -2024,6 +2174,15 @@ begin
         _SslGetVerifyResult := GetProcAddr(SSLLibHandle, 'SSL_get_verify_result');
         _SslCtrl := GetProcAddr(SSLLibHandle, 'SSL_ctrl');
         _SslSet1Host := GetProcAddr(SSLLibHandle, 'SSL_set1_host');
+
+        _OPENSSL_sk_new_null:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_new_null');
+        _OPENSSL_sk_num:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_num');
+        _OPENSSL_sk_value:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_value');
+        _OPENSSL_sk_free:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_free');
+        _OPENSSL_sk_pop_free:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_pop_free');
+        _OPENSSL_sk_insert:= GetProcAddr(SSLUtilHandle, 'OPENSSL_sk_insert');
+        _SSL_CTX_get_cert_store:= GetProcAddr(SSLLibHandle, 'SSL_CTX_get_cert_store');
+        _X509_STORE_add_cert := GetProcAddr(SSLUtilHandle, 'X509_STORE_add_cert');
 
         _X509New := GetProcAddr(SSLUtilHandle, 'X509_new');
         _X509Free := GetProcAddr(SSLUtilHandle, 'X509_free');
@@ -2039,15 +2198,24 @@ begin
         _X509NameAddEntryByTxt := GetProcAddr(SSLUtilHandle, 'X509_NAME_add_entry_by_txt');
         _X509Sign := GetProcAddr(SSLUtilHandle, 'X509_sign');
         _X509GmtimeAdj := GetProcAddr(SSLUtilHandle, 'X509_gmtime_adj');
-        _X509SetNotBefore := GetProcAddr(SSLUtilHandle, 'X509_set_notBefore');
-        _X509SetNotAfter := GetProcAddr(SSLUtilHandle, 'X509_set_notAfter');
+        _X509SetNotBefore := GetProcAddr(SSLUtilHandle, 'X509_set1_notBefore');
+        if not Assigned(_X509SetNotBefore) then
+          _X509SetNotBefore := GetProcAddr(SSLUtilHandle, 'X509_set_notBefore');
+        _X509SetNotAfter := GetProcAddr(SSLUtilHandle, 'X509_set1_notAfter');
+        if not Assigned(_X509SetNotAfter) then
+          _X509SetNotAfter := GetProcAddr(SSLUtilHandle, 'X509_set_notAfter');
         _X509GetSerialNumber := GetProcAddr(SSLUtilHandle, 'X509_get_serialNumber');
         _EvpPkeyNew := GetProcAddr(SSLUtilHandle, 'EVP_PKEY_new');
         _EvpPkeyFree := GetProcAddr(SSLUtilHandle, 'EVP_PKEY_free');
         _EvpPkeyAssign := GetProcAddr(SSLUtilHandle, 'EVP_PKEY_assign');
         _EVPCleanup := GetProcAddr(SSLUtilHandle, 'EVP_cleanup');
         _EvpGetDigestByName := GetProcAddr(SSLUtilHandle, 'EVP_get_digestbyname');
-        _SSLeayversion := GetProcAddr(SSLUtilHandle, 'SSLeay_version');
+        _OpenSSLVersionNum := GetProcAddr(SSLUtilHandle, 'OpenSSL_version_num');
+        if not Assigned(_OpenSSLVersionNum) then
+          _OpenSSLVersionNum := GetProcAddr(SSLUtilHandle, 'SSLeay');  // Version 1.0.x
+        _OpenSSLversion := GetProcAddr(SSLUtilHandle, 'OpenSSL_version');
+        if not Assigned(_OpenSSLVersion) then
+          _OpenSSLVersion := GetProcAddr(SSLUtilHandle, 'SSLeay_version');  // Version 1.0.x
         _ErrErrorString := GetProcAddr(SSLUtilHandle, 'ERR_error_string_n');
         _ErrGetError := GetProcAddr(SSLUtilHandle, 'ERR_get_error');
         _ErrClearError := GetProcAddr(SSLUtilHandle, 'ERR_clear_error');
@@ -2056,6 +2224,7 @@ begin
         _OPENSSLaddallalgorithms := GetProcAddr(SSLUtilHandle, 'OPENSSL_add_all_algorithms_noconf');
         _CRYPTOcleanupAllExData := GetProcAddr(SSLUtilHandle, 'CRYPTO_cleanup_all_ex_data');
         _RandScreen := GetProcAddr(SSLUtilHandle, 'RAND_screen');
+        _RandPoll := GetProcAddr(SSLUtilHandle, 'RAND_poll');
         _BioNew := GetProcAddr(SSLUtilHandle, 'BIO_new');
         _BioFreeAll := GetProcAddr(SSLUtilHandle, 'BIO_free_all');
         _BioSMem := GetProcAddr(SSLUtilHandle, 'BIO_s_mem');
@@ -2073,7 +2242,6 @@ begin
         _i2dX509bio := GetProcAddr(SSLUtilHandle, 'i2d_X509_bio');
         _d2iX509bio := GetProcAddr(SSLUtilHandle, 'd2i_X509_bio'); {pf}
         _PEMReadBioX509 := GetProcAddr(SSLUtilHandle, 'PEM_read_bio_X509'); {pf}
-        _SkX509PopFree := GetProcAddr(SSLUtilHandle, 'SK_X509_POP_FREE'); {pf}
         _i2dPrivateKeyBio := GetProcAddr(SSLUtilHandle, 'i2d_PrivateKey_bio');
 
         // 3DES functions
@@ -2090,8 +2258,6 @@ begin
         OPENSSLaddallalgorithms;
         RandScreen;
 {$ELSE}
-        SSLLibFile := GetLibFileName(SSLLibHandle);
-        SSLUtilFile := GetLibFileName(SSLUtilHandle);
         //init library
         if assigned(_SslLibraryInit) then
           _SslLibraryInit;
@@ -2099,8 +2265,8 @@ begin
           _SslLoadErrorStrings;
         if assigned(_OPENSSLaddallalgorithms) then
           _OPENSSLaddallalgorithms;
-        if assigned(_RandScreen) then
-          _RandScreen;
+        if assigned(_RandPoll) then
+          _RandPoll;
         if assigned(_CRYPTOnumlocks) and assigned(_CRYPTOsetlockingcallback) then
           InitLocks;
 {$ENDIF}
@@ -2197,6 +2363,9 @@ begin
     _SslCtxSetDefaultPasswdCbUserdata := nil;
     _SslCtxLoadVerifyLocations := nil;
     _SslCtxCtrl := nil;
+    _SSLCtxSetOptions := nil;
+    _SslCtxSetMinProtoVersion := nil;
+    _SslCtxSetMaxProtoVersion := nil;
     _SslNew := nil;
     _SslFree := nil;
     _SslAccept := nil;
@@ -2215,6 +2384,15 @@ begin
     _SslGetVerifyResult := nil;
     _SslCtrl := nil;
     _SslSet1Host := nil;
+
+    _OPENSSL_sk_new_null := nil;
+    _OPENSSL_sk_num := nil;
+    _OPENSSL_sk_value := nil;
+    _OPENSSL_sk_free := nil;
+    _OPENSSL_sk_pop_free := nil;
+    _OPENSSL_sk_insert := nil;
+    _SSL_CTX_get_cert_store := nil;
+    _X509_STORE_add_cert := nil;
 
     _X509New := nil;
     _X509Free := nil;
@@ -2238,7 +2416,8 @@ begin
     _EvpPkeyAssign := nil;
     _EVPCleanup := nil;
     _EvpGetDigestByName := nil;
-    _SSLeayversion := nil;
+    _OpenSSLversion := nil;
+    _OpenSSLVersionNum := Nil;
     _ErrErrorString := nil;
     _ErrGetError := nil;
     _ErrClearError := nil;
@@ -2247,6 +2426,7 @@ begin
     _OPENSSLaddallalgorithms := nil;
     _CRYPTOcleanupAllExData := nil;
     _RandScreen := nil;
+    _RandPoll := nil;
     _BioNew := nil;
     _BioFreeAll := nil;
     _BioSMem := nil;
@@ -2261,7 +2441,6 @@ begin
     _Asn1UtctimeFree := nil;
     _Asn1IntegerSet := nil;
     _Asn1IntegerGet := nil; {pf}
-    _SkX509PopFree := nil; {pf}
     _i2dX509bio := nil;
     _i2dPrivateKeyBio := nil;
 
@@ -2284,9 +2463,26 @@ begin
   Result := SSLLoaded;
 end;
 
+function LibNumVersion: String;
+begin
+  Result := IntToHex(OpenSSLVersionNum, 9);
+end;
+
+function LibVersionIsGreaterThan1_0_0: Boolean;
+var
+  Major, Minor: Integer;
+  s: String;
+begin
+  s := LibNumVersion;
+  Major := StrToIntDef(copy(s, 1, 2), 0);
+  Minor := StrToIntDef(copy(s, 3, 2), 0);
+  Result :=  (Major > 1) or ((Major = 1) and (Minor > 0));
+end;
+
 initialization
 begin
-  SSLCS:= TCriticalSection.Create;
+  SSLCS := TCriticalSection.Create;
+  SSLLibPath := '';
 end;
 
 finalization
