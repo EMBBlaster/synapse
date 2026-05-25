@@ -1,9 +1,9 @@
 {==============================================================================|
-| Project : Ararat Synapse                                       | 007.007.004 |
+| Project : Ararat Synapse                                       | 007.007.003 |
 |==============================================================================|
 | Content: Serial port support                                                 |
 |==============================================================================|
-| Copyright (c)2001-2026, Lukas Gebauer                                        |
+| Copyright (c)2001-2023, Lukas Gebauer                                        |
 | All rights reserved.                                                         |
 |                                                                              |
 | Redistribution and use in source and binary forms, with or without           |
@@ -33,7 +33,7 @@
 | DAMAGE.                                                                      |
 |==============================================================================|
 | The Initial Developer of the Original Code is Lukas Gebauer (Czech Republic).|
-| Portions created by Lukas Gebauer are Copyright (c)2001-2026.                |
+| Portions created by Lukas Gebauer are Copyright (c)2001-2023.                |
 | All Rights Reserved.                                                         |
 |==============================================================================|
 | Contributor(s):                                                              |
@@ -294,6 +294,10 @@ const
   TIOCMSET = $5418;
   TIOCMGET = $5415;
   TCSBRK   = $5409;
+
+  TCSETS  = $5402;
+  TCSETSW = $5403;
+  TCSETSF = $5404;
 {$ENDIF}
 
 const
@@ -903,7 +907,7 @@ begin
   if pos('COM', uppercase(Value)) = 1 then
     FComNr := StrToIntdef(copy(Value, 4, Length(Value) - 3), PortIsClosed + 1) - 1;
   if pos('/DEV/TTYS', uppercase(Value)) = 1 then
-    FComNr := StrToIntdef(copy(Value, 10, Length(Value) - 9), PortIsClosed);
+    FComNr := StrToIntdef(copy(Value, 10, Length(Value) - 9), PortIsClosed - 1);
 end;
 
 procedure TBlockSerial.SetBandwidth(Value: Integer);
@@ -991,31 +995,39 @@ begin
   {$ENDIF}
 {$ENDIF}
 {$IFNDEF MSWINDOWS}
-  if FComNr > PortIsClosed then
+  if FComNr <> PortIsClosed then
     FDevice := '/dev/ttyS' + IntToStr(FComNr);
-
   {$IFDEF USE_LINUX_LOCK}
-  // Comport already owned by another process?          {HGJ}
-  if FLinuxLock then
-    if not cpomComportAccessible then
-    begin
-      if FileExists(LockfileName) then
-        RaiseSynaError(ErrAlreadyOwned)
-      else
-        RaiseSynaError(ErrAccessDenied);
-      Exit;
-    end;
+    // Comport already owned by another process?          {HGJ}
+    if FLinuxLock then
+      if not cpomComportAccessible then
+      begin
+        if FileExists(LockfileName) then
+          RaiseSynaError(ErrAlreadyOwned)
+        else
+          RaiseSynaError(ErrAccessDenied);
+
+        Exit;
+      end;
   {$ENDIF}
 
-  {$IFNDEF FPC}
-    {$IFDEF POSIX}
-  FHandle := open(MarshaledAString(AnsiString(FDevice)), O_RDWR or O_SYNC);
+  try
+    {$IFNDEF FPC}
+      {$IFDEF POSIX}
+        FHandle := open(MarshaledAString(AnsiString(FDevice)), O_RDWR or O_SYNC);
+      {$ELSE}
+        FHandle := THandle(Libc.open(pchar(FDevice), O_RDWR or O_SYNC));
+      {$ENDIF}
     {$ELSE}
-  FHandle := THandle(Libc.open(pchar(FDevice), O_RDWR or O_SYNC));
+      FHandle := THandle(fpOpen(FDevice, O_RDWR or O_SYNC));
     {$ENDIF}
-  {$ELSE}
-  FHandle := THandle(fpOpen(FDevice, O_RDWR or O_SYNC));
-  {$ENDIF}
+  except
+    On ERangeError do
+      Fhandle := INVALID_HANDLE_VALUE;
+    On Exception do
+      raise;
+  end;
+
   if FHandle = INVALID_HANDLE_VALUE then  //because THandle is not integer on all platforms!
     SerialCheck(-1)
   else
@@ -1029,7 +1041,7 @@ begin
   if FLastError <> sOK then
     Exit;
 {$ELSE}
-  if FComNr > PortIsClosed then
+  if FComNr <> PortIsClosed then
     FDevice := '\\.\COM' + IntToStr(FComNr + 1);
   FHandle := THandle(CreateFile(PChar(FDevice), GENERIC_READ or GENERIC_WRITE,
     0, nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL or FILE_FLAG_OVERLAPPED, 0));
@@ -1702,18 +1714,27 @@ begin
 end;
 {$ENDIF}
 
-{$IFNDEF MSWINDOWS}
+{$IfNDef MSWINDOWS}
 procedure TBlockSerial.SetCommState;
 begin
   DcbToTermios(dcb, termiosstruc);
-  {$IfDef POSIX}
-    ioctl(Fhandle, TCSANOW, PInteger(@TermiosStruc));
+  {$IfDeF ANDROID}
+    // TCSETS = TCSANOW
+    {$IfNDef FPC}
+      ioctl(Fhandle, TCSETS, PInteger(@TermiosStruc));
+    {$Else}
+      fpioctl(Fhandle, TCSETS, PInteger(@TermiosStruc));
+    {$EndIf}
   {$Else}
-    SerialCheck(tcsetattr(FHandle, TCSANOW, termiosstruc));
+    {$IfDef POSIX}
+      ioctl(Fhandle, TCSANOW, PInteger(@TermiosStruc));
+    {$Else}
+      SerialCheck(tcsetattr(FHandle, TCSANOW, termiosstruc));
+    {$EndIf}
   {$EndIf}
   ExceptCheck;
 end;
-{$ELSE}
+{$Else}
 procedure TBlockSerial.SetCommState;
 begin
   SetSynaError(sOK);
@@ -1721,7 +1742,7 @@ begin
     SerialCheck(sErr);
   ExceptCheck;
 end;
-{$ENDIF}
+{$EndIf}
 
 {$IFNDEF MSWINDOWS}
 procedure TBlockSerial.GetCommState;
@@ -2004,17 +2025,19 @@ begin
 end;
 
 procedure TBlockSerial.Flush;
+{$IFDEF ANDROID}
 var
-  Data : Integer;
+ Data: Integer;
+{$ENDIF}
 begin
 {$IFNDEF MSWINDOWS}
   {$IFDEF ANDROID}
     Data := 1;
     {$IFNDEF FPC}
-    ioctl(FHandle, TCSBRK, 1);
+      ioctl(FHandle, TCSBRK, @Data);
     {$ELSE}
-    FpIOCtl(FHandle, TCSBRK, @Data);
-    {$ENDIF}    
+      fpIoctl(FHandle, TCSBRK, @Data);
+    {$ENDIF}
   {$ELSE}
     SerialCheck(tcdrain(FHandle));
   {$ENDIF}
